@@ -10,6 +10,7 @@ import { C } from './src/theme';
 import { VERSION_LABEL } from './src/version';
 import ItemModal from './src/ItemModal';
 import PresetModal from './src/PresetModal';
+import DataModal, { mergeData } from './src/DataModal';
 
 const KEEP_DAYS = 90; // 記録を残す日数
 
@@ -24,6 +25,7 @@ function Main() {
   const [editing, setEditing] = useState(null); // null=閉じる, 'new'=追加, item=編集
   const [sortMode, setSortMode] = useState(false);
   const [picking, setPicking] = useState(false); // 一覧から選ぶ画面
+  const [dataOpen, setDataOpen] = useState(false); // データの書き出し・読み込み画面
   const firstSave = useRef(true);
 
   // 読み込み
@@ -271,7 +273,25 @@ function Main() {
           <Text style={[s.fBtnText, { color: '#fff' }]}>＋ 追加</Text>
         </Pressable>
       </View>
-      <Text style={s.version}>{VERSION_LABEL}</Text>
+      <View style={s.versionRow}>
+        <Pressable onPress={() => setDataOpen(true)} hitSlop={8}>
+          <Text style={s.dataLink}>💾 データの書き出し・読み込み</Text>
+        </Pressable>
+        <Text style={s.version}>{VERSION_LABEL}</Text>
+      </View>
+
+      <DataModal
+        visible={dataOpen}
+        items={items}
+        done={done}
+        onImport={(inc) => {
+          const r = mergeData({ items, done }, inc);
+          setItems(r.items);
+          setDone(r.done);
+          return r;
+        }}
+        onClose={() => setDataOpen(false)}
+      />
 
       <PresetModal
         visible={picking}
@@ -364,5 +384,14 @@ const s = StyleSheet.create({
   },
   fBtnText: { fontSize: 15, fontWeight: 'bold', color: C.text },
   add: { backgroundColor: C.main },
-  version: { textAlign: 'right', paddingRight: 6, fontSize: 9, color: C.sub, backgroundColor: '#fff' },
+  versionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    paddingBottom: 2,
+    backgroundColor: '#fff',
+  },
+  dataLink: { fontSize: 11, color: C.dark, textDecorationLine: 'underline' },
+  version: { fontSize: 9, color: C.sub },
 });
