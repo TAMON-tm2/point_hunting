@@ -275,7 +275,7 @@ function Main() {
       </View>
       <View style={s.versionRow}>
         <Pressable onPress={() => setDataOpen(true)} hitSlop={8}>
-          <Text style={s.dataLink}>💾 データの書き出し・読み込み</Text>
+          <Text style={s.dataLink}>💾 バックアップ・復元</Text>
         </Pressable>
         <Text style={s.version}>{VERSION_LABEL}</Text>
       </View>

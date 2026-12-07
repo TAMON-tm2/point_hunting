@@ -1,15 +1,18 @@
-// データの書き出し・読み込み（バックアップ、機種変更、Expo Go とアプリ版の間の移し替え用）
-// ・書き出し：今のデータを文字（JSON）にして、コピーまたは共有する
-// ・読み込み：コピーしておいた文字を貼り付けて、今のデータに追加する（今のデータは消さない）
+// データのバックアップと復元（機種変更、Expo Go とアプリ版の間の移し替えなど）
+// ・バックアップ：今のデータをファイル（JSON）にして保存する（保存先は共有メニューで選ぶ。Web 版はダウンロード）
+// ・復元：保存したファイルを選んで、今のデータに追加する（今のデータは消さない）
+// ・その他の方法：ファイルを使えないとき用に、文字のコピー・貼り付けでも移せる
 import React, { useState } from 'react';
-import { Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet, Share } from 'react-native';
+import { Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet, Share, ActivityIndicator } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { saveBackupFile, pickBackupFile } from './backupFile';
+import { dateKey } from './dateUtil';
 import { C } from './theme';
 
 const FORMAT = 'point_hunting';
 
 export function exportText(items, done) {
-  return JSON.stringify({ app: FORMAT, version: 1, exportedAt: new Date().toISOString(), items, done });
+  return JSON.stringify({ app: FORMAT, version: 1, exportedAt: new Date().toISOString(), items, done }, null, 2);
 }
 
 // 読み込んだデータを今のデータに足し合わせる
@@ -25,63 +28,83 @@ export function mergeData(cur, inc) {
   return { items: [...cur.items, ...added], done, addedCount: added.length };
 }
 
-function parseText(text) {
+export function parseText(text) {
   let d;
   try {
-    d = JSON.parse(text.trim());
+    d = JSON.parse(String(text).trim());
   } catch (e) {
-    throw new Error('文字の形式が正しくありません。書き出した文字を、最初から最後まで全部貼り付けてください。');
+    throw new Error('バックアップの形式が正しくありません。ポイ活チェックで保存したファイル（または文字の全部）を選んでください。');
   }
   if (!d || d.app !== FORMAT || !Array.isArray(d.items)) {
-    throw new Error('ポイ活チェックで書き出したデータではありません。');
+    throw new Error('ポイ活チェックで保存したバックアップではありません。');
   }
   return { items: d.items, done: d.done && typeof d.done === 'object' ? d.done : {} };
 }
 
 export default function DataModal({ visible, items, done, onImport, onClose }) {
-  const [tab, setTab] = useState('export'); // 'export' | 'import'
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null); // { text, ok }
+  const [more, setMore] = useState(false); // その他の方法（コピー・貼り付け）
   const [paste, setPaste] = useState('');
-  const [msg, setMsg] = useState('');
-  const text = visible ? exportText(items, done) : '';
   const days = Object.keys(done).filter((k) => (done[k] || []).length).length;
 
   const close = () => {
+    setMsg(null);
+    setMore(false);
     setPaste('');
-    setMsg('');
-    setTab('export');
     onClose();
   };
+  const importText = (text) => {
+    const r = onImport(parseText(text));
+    setMsg({ ok: true, text: `復元しました。ポイ活 ${r.addedCount} 件を追加し、チェック記録をまとめました。` });
+  };
+
+  const backup = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await saveBackupFile(`point_hunting_${dateKey()}.json`, exportText(items, done));
+      setMsg({ ok: true, text: '保存先に送りました。Google ドライブなど、あとで取り出せる場所に保存したか確認してください。' });
+    } catch (e) {
+      setMsg({ ok: false, text: `保存できませんでした：${e.message}` });
+    }
+    setBusy(false);
+  };
+  const restore = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const text = await pickBackupFile();
+      if (text != null) importText(text);
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    }
+    setBusy(false);
+  };
+
+  // ---- その他の方法（文字のコピー・貼り付け） ----
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(text);
-      setMsg('コピーしました。読み込む側のアプリで「読み込み」に貼り付けてください。');
+      await Clipboard.setStringAsync(exportText(items, done));
+      setMsg({ ok: true, text: 'コピーしました。移したい側で「貼り付けて復元」を使ってください。' });
     } catch (e) {
-      setMsg('コピーできませんでした。「共有」を使うか、下の文字を長押しして全部選んでコピーしてください。');
+      setMsg({ ok: false, text: 'コピーできませんでした。' });
     }
   };
-  const share = async () => {
+  const shareText = async () => {
     try {
-      await Share.share({ message: text });
+      await Share.share({ message: exportText(items, done) });
     } catch (e) {
-      setMsg('共有できませんでした。「コピー」を使ってください。');
+      setMsg({ ok: false, text: '共有できませんでした。' });
     }
   };
-  const pasteFromClipboard = async () => {
+  const pasteRestore = async () => {
     try {
-      setPaste(await Clipboard.getStringAsync());
-      setMsg('');
-    } catch (e) {
-      setMsg('貼り付けできませんでした。下の欄を長押しして貼り付けてください。');
-    }
-  };
-  const doImport = () => {
-    try {
-      const inc = parseText(paste);
-      const r = onImport(inc);
+      const text = paste.trim() ? paste : await Clipboard.getStringAsync();
+      importText(text);
       setPaste('');
-      setMsg(`読み込みました（ポイ活 ${r.addedCount} 件を追加、チェック記録をまとめました）。`);
     } catch (e) {
-      setMsg(e.message);
+      setMsg({ ok: false, text: e.message });
     }
   };
 
@@ -89,70 +112,57 @@ export default function DataModal({ visible, items, done, onImport, onClose }) {
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
       <View style={s.back}>
         <View style={s.box}>
-          <Text style={s.title}>💾 データの書き出し・読み込み</Text>
-          <View style={s.tabs}>
-            {[
-              ['export', '書き出し'],
-              ['import', '読み込み'],
-            ].map(([k, label]) => (
-              <Pressable
-                key={k}
-                style={[s.tab, tab === k && s.tabOn]}
-                onPress={() => {
-                  setTab(k);
-                  setMsg('');
-                }}
-              >
-                <Text style={[s.tabText, tab === k && { color: '#fff' }]}>{label}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <ScrollView contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
+            <Text style={s.title}>💾 バックアップ・復元</Text>
+            <Text style={s.now}>
+              今のデータ：ポイ活 {items.length} 件・チェック記録 {days} 日分
+            </Text>
 
-          {tab === 'export' ? (
-            <>
-              <Text style={s.desc}>
-                今のデータ（ポイ活 {items.length} 件・チェック記録 {days} 日分）を文字にします。コピーか共有をして、読み込む側のアプリの「読み込み」に貼り付けてください。
-              </Text>
-              <View style={s.row}>
-                <Pressable style={[s.btn, s.main]} onPress={copy}>
-                  <Text style={[s.btnText, { color: '#fff' }]}>コピー</Text>
-                </Pressable>
-                <Pressable style={s.btn} onPress={share}>
-                  <Text style={s.btnText}>共有</Text>
+            <Pressable style={[s.big, s.main, busy && s.off]} disabled={busy} onPress={backup}>
+              <Text style={s.bigText}>📤 バックアップ（ファイルに保存）</Text>
+              <Text style={s.bigSub}>保存先を選べます（Google ドライブ・メール・LINE など）</Text>
+            </Pressable>
+            <Pressable style={[s.big, s.sub, busy && s.off]} disabled={busy} onPress={restore}>
+              <Text style={[s.bigText, { color: C.text }]}>📥 復元（ファイルから読み込み）</Text>
+              <Text style={[s.bigSub, { color: C.sub }]}>保存したファイルを選ぶと、今のデータに追加します</Text>
+            </Pressable>
+            {busy && <ActivityIndicator color={C.main} style={{ marginTop: 6 }} />}
+            {!!msg && <Text style={[s.msg, !msg.ok && { color: C.danger }]}>{msg.text}</Text>}
+
+            <Text style={s.tip}>
+              機種変更のときは、古い端末で「バックアップ」して Google ドライブに保存し、新しい端末で「復元」してそのファイルを選んでください。
+            </Text>
+
+            <Pressable onPress={() => setMore(!more)} hitSlop={6}>
+              <Text style={s.moreLink}>{more ? '▲' : '▼'} その他の方法（文字のコピー・貼り付け）</Text>
+            </Pressable>
+            {more && (
+              <View style={s.moreBox}>
+                <View style={s.row}>
+                  <Pressable style={s.small} onPress={copy}>
+                    <Text style={s.smallText}>文字をコピー</Text>
+                  </Pressable>
+                  <Pressable style={s.small} onPress={shareText}>
+                    <Text style={s.smallText}>文字を共有</Text>
+                  </Pressable>
+                </View>
+                <TextInput
+                  style={s.input}
+                  multiline
+                  value={paste}
+                  onChangeText={setPaste}
+                  placeholder="ここに貼り付け（空のままなら、コピー中の文字を使います）"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                />
+                <Pressable style={s.small} onPress={pasteRestore}>
+                  <Text style={s.smallText}>貼り付けて復元</Text>
                 </Pressable>
               </View>
-              <ScrollView style={s.textBox}>
-                <Text selectable style={s.mono}>
-                  {text}
-                </Text>
-              </ScrollView>
-            </>
-          ) : (
-            <>
-              <Text style={s.desc}>
-                書き出した文字を貼り付けて「読み込む」を押すと、今のデータに追加します（今のデータは消えません）。
-              </Text>
-              <Pressable style={[s.btn, { alignSelf: 'flex-start' }]} onPress={pasteFromClipboard}>
-                <Text style={s.btnText}>コピーした文字を貼り付け</Text>
-              </Pressable>
-              <TextInput
-                style={[s.textBox, s.mono, s.input]}
-                multiline
-                value={paste}
-                onChangeText={setPaste}
-                placeholder="ここに貼り付け"
-                autoCorrect={false}
-                autoCapitalize="none"
-              />
-              <Pressable style={[s.btn, s.main, !paste.trim() && { opacity: 0.4 }]} disabled={!paste.trim()} onPress={doImport}>
-                <Text style={[s.btnText, { color: '#fff' }]}>読み込む</Text>
-              </Pressable>
-            </>
-          )}
-
-          {!!msg && <Text style={s.msg}>{msg}</Text>}
-          <Pressable style={[s.btn, { marginTop: 10 }]} onPress={close}>
-            <Text style={s.btnText}>閉じる</Text>
+            )}
+          </ScrollView>
+          <Pressable style={s.close} onPress={close}>
+            <Text style={s.closeText}>閉じる</Text>
           </Pressable>
         </View>
       </View>
@@ -163,18 +173,33 @@ export default function DataModal({ visible, items, done, onImport, onClose }) {
 const s = StyleSheet.create({
   back: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 20 },
   box: { backgroundColor: '#fff', borderRadius: 14, padding: 16, maxHeight: '90%' },
-  title: { fontSize: 17, fontWeight: 'bold', color: C.text, marginBottom: 10 },
-  tabs: { flexDirection: 'row', gap: 8, marginBottom: 10 },
-  tab: { flex: 1, paddingVertical: 8, borderRadius: 8, backgroundColor: C.light, alignItems: 'center' },
-  tabOn: { backgroundColor: C.main },
-  tabText: { fontSize: 14, fontWeight: 'bold', color: C.text },
-  desc: { fontSize: 13, color: C.text, lineHeight: 19, marginBottom: 8 },
-  row: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  btn: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, backgroundColor: C.light, alignItems: 'center' },
-  main: { backgroundColor: C.main, flexGrow: 1 },
-  btnText: { fontSize: 14, fontWeight: 'bold', color: C.text },
-  textBox: { maxHeight: 160, borderWidth: 1, borderColor: C.line, borderRadius: 8, padding: 8, marginVertical: 8 },
-  input: { minHeight: 120, textAlignVertical: 'top' },
-  mono: { fontSize: 11, color: C.sub },
-  msg: { fontSize: 13, color: C.dark, marginTop: 8, lineHeight: 19 },
+  title: { fontSize: 18, fontWeight: 'bold', color: C.text },
+  now: { fontSize: 13, color: C.sub, marginTop: 4, marginBottom: 12 },
+  big: { borderRadius: 12, paddingVertical: 14, paddingHorizontal: 14, marginBottom: 10 },
+  main: { backgroundColor: C.main },
+  sub: { backgroundColor: C.light, borderWidth: 1, borderColor: C.line },
+  off: { opacity: 0.5 },
+  bigText: { fontSize: 16, fontWeight: 'bold', color: '#fff' },
+  bigSub: { fontSize: 12, color: '#fff', marginTop: 3 },
+  msg: { fontSize: 13, color: C.done, marginTop: 4, lineHeight: 19, fontWeight: 'bold' },
+  tip: { fontSize: 12, color: C.sub, marginTop: 10, lineHeight: 18 },
+  moreLink: { fontSize: 12, color: C.dark, marginTop: 14, textDecorationLine: 'underline' },
+  moreBox: { marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: C.bg, gap: 8 },
+  row: { flexDirection: 'row', gap: 8 },
+  small: { flex: 1, paddingVertical: 9, borderRadius: 8, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, alignItems: 'center' },
+  smallText: { fontSize: 13, fontWeight: 'bold', color: C.text },
+  input: {
+    minHeight: 70,
+    maxHeight: 120,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 8,
+    padding: 8,
+    fontSize: 11,
+    color: C.sub,
+    backgroundColor: '#fff',
+    textAlignVertical: 'top',
+  },
+  close: { marginTop: 10, paddingVertical: 11, borderRadius: 8, backgroundColor: C.light, alignItems: 'center' },
+  closeText: { fontSize: 15, fontWeight: 'bold', color: C.text },
 });
