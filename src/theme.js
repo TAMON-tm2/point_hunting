@@ -10,3 +10,15 @@ export const C = {
   done: '#43A047',
   danger: '#D93A3A',
 };
+
+// 設定メニュー（右下の ⋮）の色
+export const MENU_COLORS = {
+  main: C.main,
+  light: C.light,
+  line: C.line,
+  text: C.text,
+  sub: C.sub,
+  bg: C.bg,
+  danger: C.danger,
+  ok: C.done,
+};

@@ -6,11 +6,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { loadData, saveData } from './src/storage';
 import { dateKey, addDays, labelJa, shortJa } from './src/dateUtil';
-import { C } from './src/theme';
+import { C, MENU_COLORS } from './src/theme';
 import { VERSION_LABEL } from './src/version';
 import ItemModal from './src/ItemModal';
 import PresetModal from './src/PresetModal';
-import DataModal, { mergeData } from './src/DataModal';
+import SettingsMenu, { MenuButton, mergeById } from './src/SettingsMenu';
 
 const KEEP_DAYS = 90; // 記録を残す日数
 
@@ -25,7 +25,7 @@ function Main() {
   const [editing, setEditing] = useState(null); // null=閉じる, 'new'=追加, item=編集
   const [sortMode, setSortMode] = useState(false);
   const [picking, setPicking] = useState(false); // 一覧から選ぶ画面
-  const [dataOpen, setDataOpen] = useState(false); // データの書き出し・読み込み画面
+  const [menuOpen, setMenuOpen] = useState(false); // 右下の ⋮（設定）メニュー
   const firstSave = useRef(true);
 
   // 読み込み
@@ -272,25 +272,31 @@ function Main() {
         <Pressable style={[s.fBtn, s.add]} onPress={() => setPicking(true)}>
           <Text style={[s.fBtnText, { color: '#fff' }]}>＋ 追加</Text>
         </Pressable>
+        {/* 設定（データの書き出し・読み込みなど） */}
+        <MenuButton onPress={() => setMenuOpen(true)} colors={MENU_COLORS} style={{ alignSelf: 'center' }} />
       </View>
-      <View style={s.versionRow}>
-        <Pressable onPress={() => setDataOpen(true)} hitSlop={8}>
-          <Text style={s.dataLink}>💾 バックアップ・復元</Text>
-        </Pressable>
-        <Text style={s.version}>{VERSION_LABEL}</Text>
-      </View>
+      <Text style={s.version}>{VERSION_LABEL}</Text>
 
-      <DataModal
-        visible={dataOpen}
-        items={items}
-        done={done}
-        onImport={(inc) => {
-          const r = mergeData({ items, done }, inc);
-          setItems(r.items);
-          setDone(r.done);
-          return r;
+      <SettingsMenu
+        visible={menuOpen}
+        app="point_hunting"
+        accept={['point_hunting']}
+        colors={MENU_COLORS}
+        summary={`ポイ活 ${items.length} 件・チェック記録 ${Object.keys(done).filter((k) => (done[k] || []).length).length} 日分`}
+        getData={() => ({ items, done })}
+        onRestore={({ data }) => {
+          if (!Array.isArray(data.items)) throw new Error('ポイ活チェックのデータが入っていません。');
+          const it = mergeById(items, data.items);
+          // チェック記録は日付ごとに両方をまとめる
+          const nextDone = { ...done };
+          Object.entries(data.done && typeof data.done === 'object' ? data.done : {}).forEach(([k, list]) => {
+            if (Array.isArray(list)) nextDone[k] = [...new Set([...(nextDone[k] || []), ...list])];
+          });
+          setItems(it.list);
+          setDone(nextDone);
+          return `ポイ活 ${it.added} 件を追加し、チェック記録をまとめました。`;
         }}
-        onClose={() => setDataOpen(false)}
+        onClose={() => setMenuOpen(false)}
       />
 
       <PresetModal
@@ -384,14 +390,5 @@ const s = StyleSheet.create({
   },
   fBtnText: { fontSize: 15, fontWeight: 'bold', color: C.text },
   add: { backgroundColor: C.main },
-  versionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingBottom: 2,
-    backgroundColor: '#fff',
-  },
-  dataLink: { fontSize: 11, color: C.dark, textDecorationLine: 'underline' },
-  version: { fontSize: 9, color: C.sub },
+  version: { textAlign: 'right', paddingRight: 6, fontSize: 9, color: C.sub, backgroundColor: '#fff' },
 });
