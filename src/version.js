@@ -3,5 +3,5 @@
 import appJson from '../app.json';
 
 export const VERSION = (appJson && appJson.expo && appJson.expo.version) || '';
-export const BUILD = '2026-12-06 20:55';
+export const BUILD = '2026-12-09 21:20';
 export const VERSION_LABEL = `v${VERSION}（${BUILD}）`;

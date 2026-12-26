@@ -7,7 +7,8 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.tamontm2.pointhunter"
     },
     "android": {
       "adaptiveIcon": {
@@ -15,7 +16,7 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "package": "com.tamonitlab.pointhunting"
+      "package": "com.tamontm2.pointhunter"
     },
     "web": {
       "favicon": "./assets/favicon.png"
