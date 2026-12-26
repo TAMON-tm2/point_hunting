@@ -3,6 +3,8 @@
 毎日やるポイ活を登録しておき、その日にやったものにチェックを付けるアプリです。
 日付が変わるとチェックは自動で空になり、上の7日間の帯で過去の達成状況を見られます。
 
+**Web版**：https://tamon-tm2.github.io/point_hunting/ （ブラウザで開けます。データはそのブラウザの中にだけ保存されます）
+
 ## 使い方
 - 「＋ 追加」：ポイ活を登録（名前・開くURL/アプリリンク・メモ）
 - 行をタップ：チェックの付け外し
@@ -14,7 +16,7 @@
 
 ## 起動（PowerShell）
 ```
-cd C:\Users\AOO\AI_dev\point_hunting
+cd point_hunting
 npm install
 npx expo start
 ```
@@ -25,3 +27,11 @@ Expo Go で QR コードを読み取ります。
 eas init        # 初回のみ（app.json に projectId が入ります）
 eas build -p android --profile preview
 ```
+
+## Web版の公開
+
+main に push すると、GitHub Actions（.github/workflows/pages.yml）が Web 版を書き出して GitHub Pages に公開します。
+
+## ライセンス
+
+MIT License（LICENSE を見てください）。
